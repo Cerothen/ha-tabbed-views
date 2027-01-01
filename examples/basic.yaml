@@ -1,0 +1,70 @@
+# A small dashboard with one main tab that holds three sub tabs.
+# Paste into a new dashboard with the raw configuration editor, then change the entities.
+title: Home
+views:
+  - title: Downstairs
+    path: downstairs
+    icon: mdi:home-floor-g
+    type: custom:subtabs-view
+    bar:
+      display_narrow: label
+    subtabs:
+      - view: downstairs-living
+      - view: downstairs-kitchen
+        badge: "{{ states.light | selectattr('state', 'eq', 'on') | list | count }}"
+      - view: downstairs-guests
+        visibility:
+          - condition: state
+            entity: input_boolean.guests
+            state: "on"
+
+  # Each sub tab is an ordinary view. "visible: false" keeps it out of the main tabs.
+  - title: Living
+    path: downstairs-living
+    icon: mdi:sofa
+    visible: false
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Lights
+          - type: tile
+            entity: light.living_room
+          - type: tile
+            entity: light.reading_lamp
+      - type: grid
+        cards:
+          - type: heading
+            heading: Climate
+          - type: thermostat
+            entity: climate.living_room
+
+  - title: Kitchen
+    path: downstairs-kitchen
+    icon: mdi:faucet-variant
+    visible: false
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Lights
+          - type: tile
+            entity: light.kitchen
+
+  - title: Guests
+    path: downstairs-guests
+    icon: mdi:bed-queen-outline
+    visible: false
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Guest room
+          - type: tile
+            entity: light.guest_room
