@@ -1,5 +1,5 @@
 /*
- * Tabbed Views for Home Assistant                                    v1.1.0
+ * Tabbed Views for Home Assistant                             v27.01.010755
  * https://github.com/Cerothen/ha-tabbed-views
  *
  * Copyright 2026 Cerothen
@@ -23,7 +23,7 @@
  */
 (() => {
   "use strict";
-  const VERSION = "1.1.0";
+  const VERSION = "27.01.010755";
   const TAG = "subtabs-view";
   const TYPE = "custom:" + TAG;
   const SETUP_TAG = "tabbed-views-setup";

@@ -1,5 +1,11 @@
 # Changelog
 
+Versions are the release date and time, as `YY.MM.DDhhmm`. Releases before 27.01 used 1.x numbers.
+
+## 27.01.010755
+
+- Versions now use the release date and time. Nothing else changed since 1.1.0
+
 ## 1.1.0
 
 - Set up sub tabs without YAML: add the **Tabbed Views** card, choose a new main tab or the current page, and save
