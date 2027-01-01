@@ -31,9 +31,30 @@ In HACS, open **⋮ → Custom repositories**, add `https://github.com/Cerothen/
 
 ## Get started
 
-The first main tab with sub tabs is added as YAML. After that, everything can be done visually.
+You don't need any YAML. Open your dashboard, go into edit mode, and then:
 
-Open your dashboard, choose **Edit → ⋮ → Raw configuration editor**, and add these two views under `views:`.
+1. Add a card to any page and search for **Tabbed Views**.
+2. Choose what to add sub tabs to:
+   - **A new main tab** starts empty.
+   - **This page** turns the page you are on into a main tab. Its cards move to the first sub tab, and its address stays the same.
+3. Name the tabs and select **Save**.
+
+The card sets everything up, takes you there and removes itself. You can undo it with Home Assistant's undo button.
+
+![The setup form, opened from the card picker](images/setup.png)
+
+From then on, use the tab bar in edit mode:
+
+- **+** adds a sub tab, either new or from a view you already have.
+- **The pencil** on the current tab opens its settings.
+- **The handle** on the current tab lets you drag it to a new place.
+- **The palette** opens the tab bar settings. **New main tab with sub tabs** is there too.
+
+![Edit mode, with Home Assistant's own section and card controls inside a sub tab](images/edit.png)
+
+### With YAML
+
+If you prefer YAML, add a main tab and at least one sub tab under `views:` in the raw configuration editor.
 
 ```yaml
   - title: Downstairs
@@ -52,15 +73,6 @@ Open your dashboard, choose **Edit → ⋮ → Raw configuration editor**, and a
       - type: grid
         cards: []
 ```
-
-Open **Downstairs** and go into edit mode:
-
-- **+** adds a sub tab, either new or from a view you already have.
-- **The pencil** on the current tab opens its settings.
-- **The handle** on the current tab lets you drag it to a new place.
-- **The palette** opens the tab bar settings. **New main tab with sub tabs** is there too.
-
-![Edit mode, with Home Assistant's own section and card controls inside a sub tab](images/edit.png)
 
 There is a longer example in [`examples/basic.yaml`](examples/basic.yaml).
 

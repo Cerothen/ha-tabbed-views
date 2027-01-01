@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- Set up sub tabs without YAML: add the **Tabbed Views** card, choose a new main tab or the current page, and save
+
 ## 1.0.0
 
 First release.

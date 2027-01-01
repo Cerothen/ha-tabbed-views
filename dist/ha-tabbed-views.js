@@ -1,5 +1,5 @@
 /*
- * Tabbed Views for Home Assistant                                    v1.0.0
+ * Tabbed Views for Home Assistant                                    v1.1.0
  * https://github.com/Cerothen/ha-tabbed-views
  *
  * Copyright 2026 Cerothen
@@ -23,9 +23,10 @@
  */
 (() => {
   "use strict";
-  const VERSION = "1.0.0";
+  const VERSION = "1.1.0";
   const TAG = "subtabs-view";
   const TYPE = "custom:" + TAG;
+  const SETUP_TAG = "tabbed-views-setup";
   if (customElements.get(TAG)) return;
 
   /* ------------------------------------------------------------ helpers */
@@ -344,6 +345,56 @@
     build(body, setError, close); body.append(errEl);
     attempt(() => { box.tabIndex = -1; box.focus(); });
     return close;
+  };
+
+  /* ------------------------------------------------- changing the dashboard */
+
+  const backupKey = () => "subtabs-backups:" + dashboardKey();
+  const backup = (cfg) => {
+    const list = asArray(store.get(backupKey())).slice(0, 4);
+    list.unshift({ at: new Date().toISOString(), config: cfg });
+    while (list.length && !store.set(backupKey(), list)) list.pop();
+  };
+  /**
+   * Every change goes through Home Assistant's own save, so its undo button works.
+   * Nothing but an explicit delete may reduce the number of views.
+   */
+  const commit = async (lovelace, change, { deletes = 0 } = {}) => {
+    const before = lovelace.config, cfg = clone(before);
+    change(cfg);
+    if (cfg.views.length < before.views.length - deletes) throw new Error("Stopped: this change would have removed a view.");
+    const unique = (c) => { const p = c.views.map((v) => v.path).filter(Boolean); return new Set(p).size === p.length; };
+    if (!unique(cfg) && unique(before)) throw new Error("Two views would have the same address. Choose another name.");
+    backup(before);
+    await lovelace.saveConfig(cfg);
+  };
+  const slug = (s) => String(s).normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "tab";
+  const freePath = (cfg, base) => { let p = base, n = 2; while (cfg.views.some((v) => v.path === p)) p = `${base}-${n++}`; return p; };
+  const newView = (title, path, type, icon) => {
+    const v = { title, path, visible: false, type };
+    if (icon) v.icon = icon;
+    if (type === "sections") { v.max_columns = 4; v.sections = [{ type: "grid", cards: [] }]; } else v.cards = [];
+    return v;
+  };
+  /** A new main tab with one empty sub tab. Returns the main tab's path. */
+  const addGroup = (cfg, { title, icon, first, firstIcon, bar }) => {
+    const main = freePath(cfg, slug(title)), child = freePath(cfg, `${main}-${slug(first)}`);
+    cfg.views.push({ title: title.trim(), path: main, ...(icon ? { icon } : {}), type: TYPE, ...(bar ? { bar: clone(bar) } : {}), subtabs: [{ view: child }] },
+      newView(first.trim(), child, "sections", firstIcon));
+    return main;
+  };
+  /** Turn a view into a main tab. Everything in it moves to its first sub tab. Returns the path. */
+  const convertView = (cfg, index, { first, firstIcon }) => {
+    const old = cfg.views[index], main = { type: TYPE }, child = { title: first.trim() };
+    if (firstIcon) child.icon = firstIcon;
+    if (!old.path) old.path = freePath(cfg, slug(old.title || "tab"));
+    // These belong to the tab in the top row. The rest (cards, badges, layout…) belongs to the content.
+    const STAYS = ["title", "path", "icon", "visible", "theme", "background", "subview", "back_path"];
+    for (const [k, v] of Object.entries(old)) (STAYS.includes(k) ? main : child)[k] = v;
+    child.path = freePath(cfg, `${old.path}-${slug(first)}`); child.visible = false;
+    main.subtabs = [{ view: child.path }];
+    cfg.views.splice(index, 1, main, child);
+    return main.path;
   };
 
   /* ------------------------------------------------------------- the view */
@@ -826,7 +877,7 @@
       this._content.replaceChildren(h("div", { class: "msg" }, h("b", {}, `“${cur.name}” points to a view that isn't there`),
         h("span", {}, `No view in this dashboard has the address “${cur.path}”. It was probably renamed or deleted.`),
         h("div", { class: "row" }, orphans.map((v) => h("button", { onclick: () => relink(v.path) }, `Use “${v.title || v.path}”`)),
-          h("button", { class: "alt", onclick: () => this._save((cfg, me) => { cfg.views.splice(this._at(cfg) + me.subtabs.length, 0, this._newView(cur.name, cur.path, "sections")); }) }, "Create an empty view"),
+          h("button", { class: "alt", onclick: () => this._save((cfg, me) => { cfg.views.splice(this._at(cfg) + me.subtabs.length, 0, newView(cur.name, cur.path, "sections")); }) }, "Create an empty view"),
           h("button", { class: "alt", onclick: () => this._save((cfg, me) => { me.subtabs = me.subtabs.filter((t) => t.view !== cur.path); }) }, "Remove this tab"))));
     }
 
@@ -837,41 +888,19 @@
       const v = cfg.views[this._index]; if (isSubtabs(v)) return this._index;
       throw new Error("This view has moved. Reload the page and try again.");
     }
-    /**
-     * Every change goes through Home Assistant's own save, so its undo button works.
-     * Nothing but an explicit delete may reduce the number of views.
-     */
-    async _save(change, { deletes = 0 } = {}) {
-      const before = this._lovelace.config, cfg = clone(before), me = cfg.views[this._at(cfg)];
-      me.subtabs = asArray(me.subtabs).map((t) => (typeof t === "string" ? { view: t } : t));
-      change(cfg, me);
-      if (cfg.views.length < before.views.length - deletes) throw new Error("Stopped: this change would have removed a view.");
-      const paths = cfg.views.map((v) => v.path).filter(Boolean);
-      if (new Set(paths).size !== paths.length && new Set(before.views.map((v) => v.path).filter(Boolean)).size === before.views.filter((v) => v.path).length)
-        throw new Error("Two views would have the same address. Choose another name.");
-      this._backup(before);
-      await this._lovelace.saveConfig(cfg);
-    }
-    _backupKey() { return "subtabs-backups:" + dashboardKey(); }
-    _backup(cfg) {
-      const list = asArray(store.get(this._backupKey())).slice(0, 4);
-      list.unshift({ at: new Date().toISOString(), config: cfg });
-      while (list.length && !store.set(this._backupKey(), list)) list.pop();
+    _save(change, opts) {
+      return commit(this._lovelace, (cfg) => {
+        const me = cfg.views[this._at(cfg)];
+        me.subtabs = asArray(me.subtabs).map((t) => (typeof t === "string" ? { view: t } : t));
+        change(cfg, me);
+      }, opts);
     }
     _orphans() {
       const used = new Set(this._allViews.filter(isSubtabs).flatMap((v) => asArray(v.subtabs).map((t) => (typeof t === "string" ? t : t.view))));
       return this._allViews.filter((v) => v.path && !isSubtabs(v) && !v.strategy && !used.has(v.path));
     }
     _freePath(cfg, name) {
-      const base = (this._config.path ? this._config.path + "-" : "") + (String(name).normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "tab");
-      let p = base, n = 2; while (cfg.views.some((v) => v.path === p)) p = `${base}-${n++}`;
-      return p;
-    }
-    _newView(title, path, type, icon) {
-      const v = { title, path, visible: false, type };
-      if (icon) v.icon = icon;
-      if (type === "sections") { v.max_columns = 4; v.sections = [{ type: "grid", cards: [] }]; } else v.cards = [];
-      return v;
+      return freePath(cfg, (this._config.path ? this._config.path + "-" : "") + slug(name));
     }
     _move(from, to) {
       if (to < 0 || to >= this._tabs.length) return Promise.resolve();
@@ -968,7 +997,7 @@
             else {
               path = this._freePath(cfg, d.title);
               const at = this._at(cfg), used = me.subtabs.map((t) => cfg.views.findIndex((v) => v.path === t.view));
-              cfg.views.splice(Math.max(at, ...used) + 1, 0, this._newView(d.title.trim(), path, d.layout, d.icon));
+              cfg.views.splice(Math.max(at, ...used) + 1, 0, newView(d.title.trim(), path, d.layout, d.icon));
             }
             me.subtabs.push({ view: path });
           });
@@ -1022,11 +1051,11 @@
     }
 
     _recovery(close) {
-      const list = asArray(store.get(this._backupKey()));
+      const list = asArray(store.get(backupKey()));
       return h("div", { class: "body", style: "padding:0" },
         h("p", { class: "note" }, "Before each change to tabs or the bar, a copy of the dashboard is kept in this browser (the last 5). Restoring replaces the whole dashboard, and can be undone with Home Assistant's undo button."),
         list.length ? list.map((b) => h("div", { class: "row" }, h("button", { class: "soft", onclick: async () => {
-          const now = this._lovelace.config; close(); this._backup(now); await this._lovelace.saveConfig(clone(b.config)); } }, "Restore " + new Date(b.at).toLocaleString()))) : h("p", { class: "note" }, "No copies yet."));
+          const now = this._lovelace.config; close(); backup(now); await this._lovelace.saveConfig(clone(b.config)); } }, "Restore " + new Date(b.at).toLocaleString()))) : h("p", { class: "note" }, "No copies yet."));
     }
 
     async _newGroupDialog() {
@@ -1039,17 +1068,128 @@
         save: async () => {
           if (!(d.title || "").trim() || !(d.first || "").trim()) throw new Error("Give both tabs a name.");
           await this._save((cfg) => {
-            const slug = (s) => s.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "tab";
-            const free = (p) => { let q = p, n = 2; while (cfg.views.some((v) => v.path === q)) q = `${p}-${n++}`; return q; };
-            const main = free(slug(d.title)), child = free(`${main}-${slug(d.first)}`);
-            const bar = this._config.bar ? { bar: clone(this._config.bar) } : {};
-            cfg.views.push({ title: d.title.trim(), path: main, ...(d.icon ? { icon: d.icon } : {}), type: TYPE, ...bar, subtabs: [{ view: child }] }, this._newView(d.first.trim(), child, "sections"));
+            addGroup(cfg, { title: d.title, icon: d.icon, first: d.first, bar: this._config.bar });
           });
         },
       });
     }
   }
 
+  /* ------------------------------------------------------- the setup card */
+  /*
+   * Home Assistant's layout menu can't list other view types, but its card picker can list
+   * custom cards. So setup is a card: fill in the form, save, and it makes the change and
+   * removes itself.
+   */
+  const SETUP_TYPE = "custom:" + SETUP_TAG;
+  const SETUP_DEFAULTS = { mode: "new", title: "New tab", first: "Main" };
+  const finished = new Set();
+
+  /** Remove the setup card, wherever it is. Returns the index of the view it was in, or -1. */
+  const takeOut = (cfg, run) => {
+    const mine = (c) => c && c.type === SETUP_TYPE && c.run === run;
+    const walk = (n) => {
+      if (Array.isArray(n)) { const i = n.findIndex(mine); if (i >= 0) { n.splice(i, 1); return true; } return n.some(walk); }
+      return !!n && typeof n === "object" && Object.values(n).some(walk);
+    };
+    return cfg.views.findIndex(walk);
+  };
+
+  class SetupCard extends HTMLElement {
+    static getConfigElement() { return document.createElement(SETUP_TAG + "-editor"); }
+    static getStubConfig() { return { ...SETUP_DEFAULTS }; }
+    setConfig(c) { this._config = { ...SETUP_DEFAULTS, ...c }; this._draw(); this._try(); }
+    set hass(v) { this._hass = v; this._try(); }
+    getCardSize() { return 2; }
+    getGridOptions() { return { columns: 12, min_columns: 6 }; }
+    connectedCallback() { this._draw(); this._try(); }
+    disconnectedCallback() { clearTimeout(this._timer); this._timer = undefined; }
+
+    _draw(error) {
+      const c = this._config; if (!c) return;
+      const root = this.shadowRoot || this.attachShadow({ mode: "open" });
+      const what = c.mode === "convert" ? `Turns this page into a main tab. Everything on it moves to its first sub tab, “${c.first}”.`
+        : `Adds a main tab named “${c.title}” with the sub tab “${c.first}”.`;
+      root.replaceChildren(h("style", {}, `.c{padding:16px;border-radius:var(--ha-card-border-radius,12px);border:1px solid var(--divider-color);background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);line-height:1.5}
+        b{font-weight:500}.e{color:var(--error-color,#db4437)}`),
+        h("div", { class: "c" }, h("b", {}, "Tabbed Views setup"), h("div", {}, what),
+          error ? h("div", { class: "e", role: "alert" }, error) : h("div", {}, finished.has(c.run) ? "This setup was undone. Delete this card, or open it and save to run it again." : "Save this card in edit mode to apply it.")));
+    }
+    _lovelace() {
+      let n = this.parentNode;
+      for (let i = 0; n && i < 60; i++) {
+        if (n instanceof ShadowRoot) n = n.host;
+        const l = n.lovelace;
+        if (l && l.config && Array.isArray(l.config.views) && typeof l.saveConfig === "function") return l;
+        n = n.parentNode;
+      }
+      return undefined;
+    }
+    /** Runs once, only on a dashboard in edit mode, and only after the card itself was saved. */
+    _try() {
+      const run = this._config && this._config.run;
+      if (!run || this._timer || !this.isConnected || finished.has(run)) return;
+      const ready = () => { const l = this._lovelace(); return l && l.editMode && takeOut(clone(l.config), run) >= 0 ? l : undefined; };
+      if (!ready()) return;
+      this._timer = setTimeout(async () => {
+        this._timer = undefined;
+        const l = ready(); if (!l || !this.isConnected || finished.has(run)) return;
+        finished.add(run);
+        try {
+          const c = this._config; let path;
+          for (const k of c.mode === "convert" ? ["first"] : ["title", "first"]) if (!String(c[k] || "").trim()) throw new Error("Give every tab a name.");
+          await commit(l, (cfg) => {
+            const i = takeOut(cfg, run), v = cfg.views[i];
+            if (c.mode === "convert") {
+              if (cfg.views.some((x) => isSubtabs(x) && asArray(x.subtabs).some((t) => (t && t.view ? t.view : t) === v.path && v.path)))
+                throw new Error("This page is already a sub tab, and sub tabs can't be nested. Choose “A new main tab” instead.");
+              path = convertView(cfg, i, { first: String(c.first), firstIcon: c.first_icon });
+            } else path = addGroup(cfg, { title: String(c.title), icon: c.icon, first: String(c.first), firstIcon: c.first_icon });
+          });
+          history.replaceState(history.state, "", `/${dashboardKey()}/${encodeURIComponent(path)}`);
+          fire(window, "location-changed", { replace: true });
+        } catch (e) { log("setup", e); this._draw(e.message || String(e)); }
+      }, 700);
+    }
+  }
+
+  class SetupEditor extends HTMLElement {
+    setConfig(c) {
+      const was = this._config; this._config = { ...SETUP_DEFAULTS, ...c };
+      if (!this._run) {                     // a new id each time the form is opened, so saving runs it
+        this._run = Math.random().toString(36).slice(2, 10);
+        queueMicrotask(() => this._emit({}));
+      }
+      if (!was || was.mode !== this._config.mode) this._draw();
+    }
+    set hass(v) { const first = !this._hass; this._hass = v; if (first) this._draw(); else if (this._form) this._form.hass = v; }
+    _emit(d) {
+      this._config = { ...this._config, ...d, run: this._run };
+      fire(this, "config-changed", { config: this._config });
+    }
+    async _draw() {
+      if (!this._hass || !this._config) return;
+      await waitFor("ha-form", 3000);
+      const conv = this._config.mode === "convert";
+      const schema = [
+        { name: "mode", required: true, selector: { select: { mode: "list", options: [{ value: "new", label: "A new main tab" }, { value: "convert", label: "This page: keep its cards as the first sub tab" }] } } },
+        ...(conv ? [] : [{ name: "title", required: true, selector: { text: {} } }, { name: "icon", selector: { icon: {} } }]),
+        { name: "first", required: true, selector: { text: {} } }, { name: "first_icon", selector: { icon: {} } }];
+      this._form = makeForm(this._hass, schema, this._config,
+        { mode: "Add sub tabs to", title: "Main tab name", icon: "Main tab icon", first: "First sub tab name", first_icon: "First sub tab icon" }, {},
+        (d) => { const m = this._config.mode; this._emit(d); if (d.mode !== m) this._draw(); });
+      this.replaceChildren(h("style", {}, ".tv-note{color:var(--secondary-text-color);margin:0 0 16px;line-height:1.5}"),
+        h("p", { class: "tv-note" }, "Save to set this up. This card then removes itself. You can undo it with Home Assistant's undo button."), this._form);
+    }
+  }
+
   customElements.define(TAG, SubtabsView);
+  customElements.define(SETUP_TAG, SetupCard);
+  customElements.define(SETUP_TAG + "-editor", SetupEditor);
+  (window.customCards = window.customCards || []).push({
+    type: SETUP_TAG, name: "Tabbed Views", preview: false,
+    description: "Add a main tab with sub tabs, or turn this page into one.",
+    documentationURL: "https://github.com/Cerothen/ha-tabbed-views",
+  });
   console.info(`%c TABBED-VIEWS %c ${VERSION} `, "background:#03a9f4;color:#fff;border-radius:4px 0 0 4px", "background:#444;color:#fff;border-radius:0 4px 4px 0");
 })();
