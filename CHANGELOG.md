@@ -4,7 +4,9 @@ Versions are the release date and time, as `YY.MM.DDhhmm`. Releases before 27.01
 
 ## 27.01.010755
 
-- Versions now use the release date and time. Nothing else changed since 1.1.0
+### Improved
+
+- Versions now use the release date and time
 
 ## 1.1.0
 
